@@ -89,6 +89,14 @@
   .badge.opp{background:linear-gradient(180deg,#3a3a42,#222228);color:#fff;border:1px solid var(--line)}
   .badge.opp.haslogo{background-color:#fff;background-size:cover;background-position:center;color:transparent;border:1px solid var(--line)}
   .badge.home.haslogo{background:#0b0b0c;background-size:cover;background-position:center;color:transparent;border:1px solid var(--gold-deep)}
+  .pavatar{width:30px;height:30px;border-radius:50%;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;background:#17171a;border:1px solid var(--line);color:var(--muted);font-size:10.5px;font-weight:800;background-size:cover;background-position:center;overflow:hidden}
+  .pavatar.has{color:transparent}
+  #board .pl{display:flex;align-items:center;gap:10px}
+  #board .pl .plname{display:inline-flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+  .imgpick{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .imgprev{width:48px;height:48px;border-radius:10px;background:#0b0b0c;border:1px solid var(--line);background-size:cover;background-position:center;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;color:var(--muted-2);font-size:10px}
+  .adm-players{margin-top:10px}
+  .adm-players .ag .pavatar{margin-right:2px}
   .scorebox{display:flex;align-items:center;gap:8px;font-family:'Anton',sans-serif;font-size:30px}
   .scorebox .x{font-size:13px;color:var(--muted);font-family:'Inter';font-weight:700}
   .scorebox .u{color:var(--muted-2)}
@@ -243,6 +251,15 @@
           </label>
 
           <div class="field">
+            <label>Escudo / imagem do adversário</label>
+            <div class="imgpick">
+              <span class="imgprev" id="f_logo_prev">sem</span>
+              <button type="button" class="btn ghost sm" id="f_logo_btn">Escolher imagem</button>
+              <button type="button" class="btn ghost sm" id="f_logo_clear">Remover</button>
+            </div>
+          </div>
+
+          <div class="field">
             <label>Quem fez os gols (e assistências)</label>
             <div id="scorerList"></div>
             <button type="button" class="btn ghost sm" id="addScorer" style="margin-top:10px">+ Adicionar jogador</button>
@@ -255,6 +272,7 @@
         </form>
 
         <div class="adm-games" id="admGames"></div>
+        <div class="adm-players" id="admPlayers"></div>
 
         <div class="callout">
           <b>Atualização em tempo real:</b> tudo o que você salvar aqui vai pro ar <b>na hora, para todo mundo</b> que abrir a página — não precisa republicar nada.
@@ -333,6 +351,8 @@
   function save(d){
     if(fbMode){
       if(fbAuth && fbAuth.currentUser){
+        var sz=0; try{ sz=JSON.stringify(d).length; }catch(e){}
+        if(sz>950000){ toast("Imagens demais — remova ou troque alguma foto por uma menor"); return; }
         fbDb.collection("boca").doc("data").set(d).catch(function(e){toast("Erro ao salvar: "+(e&&(e.code||e.message)||e));});
       } else { toast("Entre como admin para salvar"); }
     } else {
@@ -352,9 +372,40 @@
     return (w[0][0]+w[w.length-1][0]).toUpperCase();
   }
   function oppBadge(g){
-    var src = g.logo && LOGOS[g.logo];
+    var src = g.logoData || (g.logo && LOGOS[g.logo]);
     if(src){ return '<span class="badge opp haslogo" role="img" aria-label="'+esc(g.opp)+'" style="background-image:url('+src+')"></span>'; }
     return '<span class="badge opp">'+esc(initials(g.opp))+'</span>';
+  }
+  function playerAvatar(n){
+    var ph=(DATA.players||{})[n];
+    if(ph){ return '<span class="pavatar has" style="background-image:url('+ph+')" aria-hidden="true"></span>'; }
+    return '<span class="pavatar" aria-hidden="true">'+esc(initials(n))+'</span>';
+  }
+  function fileToDataURL(file, max, type, q){
+    return new Promise(function(resolve,reject){
+      if(!file){resolve(null);return;}
+      var fr=new FileReader();
+      fr.onload=function(){
+        var im=new Image();
+        im.onload=function(){
+          var w=im.width||1,h=im.height||1,s=Math.min(1,max/Math.max(w,h));
+          var cw=Math.max(1,Math.round(w*s)),ch=Math.max(1,Math.round(h*s));
+          var c=document.createElement("canvas");c.width=cw;c.height=ch;
+          try{ c.getContext("2d").drawImage(im,0,0,cw,ch); resolve(c.toDataURL(type||"image/jpeg",q||0.75)); }
+          catch(e){ reject(e); }
+        };
+        im.onerror=function(){reject(new Error("img"));};
+        im.src=fr.result;
+      };
+      fr.onerror=function(){reject(new Error("read"));};
+      fr.readAsDataURL(file);
+    });
+  }
+  function pickImage(cb){
+    var inp=document.createElement("input"); inp.type="file"; inp.accept="image/*"; inp.style.display="none";
+    document.body.appendChild(inp);
+    inp.addEventListener("change",function(){ var f=inp.files&&inp.files[0]; document.body.removeChild(inp); if(f)cb(f); });
+    inp.click();
   }
   function homeBadge(){
     if(LOGOS.boca){ return '<span class="badge home haslogo" role="img" aria-label="Boca FC" style="background-image:url('+LOGOS.boca+')"></span>'; }
@@ -444,7 +495,7 @@
       board.innerHTML=list.map(function(p,i){
         return '<div class="row'+(i===0?' lead':'')+'">'+
           '<div class="pos">'+(i+1)+'º</div>'+
-          '<div class="pl">'+esc(p.n)+(i===0?' <small>Artilheiro do time</small>':'')+'</div>'+
+          '<div class="pl">'+playerAvatar(p.n)+'<span class="plname">'+esc(p.n)+(i===0?' <small>Artilheiro do time</small>':'')+'</span></div>'+
           '<div class="st g">'+p.g+'<span class="lab">gols</span></div>'+
           '<div class="st">'+p.a+'<span class="lab">assist</span></div>'+
         '</div>';
@@ -479,9 +530,15 @@
   renderAll();
 
   // ================= ADMIN =================
-  var editingId=null;
+  var editingId=null, logoState=null;
   function $(id){return document.getElementById(id);}
-  function showPanel(){ $("lockView").classList.add("hidden"); $("panel").classList.remove("hidden"); renderAdmGames(); }
+  function updateLogoPreview(){
+    var el=$("f_logo_prev"); if(!el)return;
+    var src = logoState && (logoState.data || (logoState.baked && LOGOS[logoState.baked]));
+    if(src){ el.style.backgroundImage="url("+src+")"; el.textContent=""; }
+    else { el.style.backgroundImage=""; el.textContent="sem"; }
+  }
+  function showPanel(){ $("lockView").classList.add("hidden"); $("panel").classList.remove("hidden"); renderAdmGames(); renderAdmPlayers(); }
   function hidePanel(){ $("panel").classList.add("hidden"); $("lockView").classList.remove("hidden"); }
 
   $("unlockBtn").addEventListener("click",function(){
@@ -529,8 +586,14 @@
     var sl=$("scorerList"); sl.innerHTML="";
     if(game&&game.scorers&&game.scorers.length){game.scorers.forEach(function(s){sl.appendChild(scorerRow(s));});}
     else{sl.appendChild(scorerRow());}
+    logoState={ data:(game&&game.logoData)||null, baked:(game&&game.logo)||null };
+    updateLogoPreview();
     $("gameForm").scrollIntoView({behavior:"smooth",block:"center"});
   }
+  $("f_logo_btn").addEventListener("click",function(){
+    pickImage(function(f){ fileToDataURL(f,140,"image/png",0.92).then(function(d){ logoState={data:d,baked:null}; updateLogoPreview(); }).catch(function(){toast("Não consegui ler a imagem");}); });
+  });
+  $("f_logo_clear").addEventListener("click",function(){ logoState={data:null,baked:null}; updateLogoPreview(); });
   $("newGameBtn").addEventListener("click",function(){openForm(null);});
   $("cancelBtn").addEventListener("click",function(){$("gameForm").classList.add("hidden");editingId=null;});
 
@@ -555,10 +618,11 @@
       champ:$("f_champ").checked,
       scorers:scorers
     };
+    if(logoState){ if(logoState.data){ game.logoData=logoState.data; } else if(logoState.baked){ game.logo=logoState.baked; } }
     if(editingId){ DATA.games=DATA.games.map(function(g){return g.id===editingId?game:g;}); }
     else{ DATA.games.push(game); }
-    save(DATA); renderAll(); renderAdmGames();
-    $("gameForm").classList.add("hidden"); editingId=null;
+    save(DATA); renderAll(); renderAdmGames(); renderAdmPlayers();
+    $("gameForm").classList.add("hidden"); editingId=null; logoState=null;
     toast("Jogo salvo ✓");
   });
 
@@ -576,7 +640,35 @@
     });
     Array.prototype.forEach.call($("admGames").querySelectorAll("[data-del]"),function(b){
       b.addEventListener("click",function(){var id=b.getAttribute("data-del");
-        DATA.games=DATA.games.filter(function(g){return g.id!==id;}); save(DATA); renderAll(); renderAdmGames(); toast("Jogo excluído");
+        DATA.games=DATA.games.filter(function(g){return g.id!==id;}); save(DATA); renderAll(); renderAdmGames(); renderAdmPlayers(); toast("Jogo excluído");
+      });
+    });
+  }
+
+  function renderAdmPlayers(){
+    var el=$("admPlayers"); if(!el)return;
+    DATA.players=DATA.players||{};
+    var names=aggScorers().map(function(p){return p.n;});
+    Object.keys(DATA.players).forEach(function(n){ if(names.indexOf(n)<0) names.push(n); });
+    if(!names.length){ el.innerHTML=""; return; }
+    el.innerHTML='<div style="font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--muted);font-weight:700;margin:14px 0 2px">Fotos dos jogadores</div>'+
+      names.map(function(n){
+        var ph=DATA.players[n];
+        return '<div class="ag">'+
+          '<span class="pavatar'+(ph?' has':'')+'"'+(ph?' style="background-image:url('+ph+')"':'')+'>'+(ph?'':esc(initials(n)))+'</span> '+
+          '<span style="font-weight:600">'+esc(n)+'</span>'+
+          '<span class="agr"><button class="btn ghost sm" data-photo="'+esc(n)+'">'+(ph?'Trocar':'Adicionar')+' foto</button>'+
+          (ph?'<button class="btn danger sm" data-unphoto="'+esc(n)+'">Remover</button>':'')+'</span></div>';
+      }).join("");
+    Array.prototype.forEach.call(el.querySelectorAll("[data-photo]"),function(b){
+      b.addEventListener("click",function(){
+        var n=b.getAttribute("data-photo");
+        pickImage(function(f){ fileToDataURL(f,200,"image/jpeg",0.78).then(function(d){ DATA.players[n]=d; save(DATA); renderAll(); renderAdmPlayers(); toast("Foto salva ✓"); }).catch(function(){toast("Não consegui ler a imagem");}); });
+      });
+    });
+    Array.prototype.forEach.call(el.querySelectorAll("[data-unphoto]"),function(b){
+      b.addEventListener("click",function(){
+        var n=b.getAttribute("data-unphoto"); delete DATA.players[n]; save(DATA); renderAll(); renderAdmPlayers(); toast("Foto removida");
       });
     });
   }
@@ -612,7 +704,7 @@
       if(snap.exists){ fbDocExists=true; DATA=snap.data(); }
       else { fbDocExists=false; DATA=clone(SEED); }
       renderAll();
-      if(panelOpen()) renderAdmGames();
+      if(panelOpen()){ renderAdmGames(); renderAdmPlayers(); }
       maybeSeed();
     }, function(err){ console.warn("firestore", err); });
 
