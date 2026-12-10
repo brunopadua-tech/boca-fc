@@ -89,8 +89,11 @@
   .badge.opp{background:linear-gradient(180deg,#3a3a42,#222228);color:#fff;border:1px solid var(--line)}
   .badge.opp.haslogo{background-color:#fff;background-size:cover;background-position:center;color:transparent;border:1px solid var(--line)}
   .badge.home.haslogo{background:#0b0b0c;background-size:cover;background-position:center;color:transparent;border:1px solid var(--gold-deep)}
-  .pavatar{width:30px;height:30px;border-radius:50%;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;background:#17171a;border:1px solid var(--line);color:var(--muted);font-size:10.5px;font-weight:800;background-size:cover;background-position:center;overflow:hidden}
+  .pavatar{width:30px;height:30px;border-radius:50%;flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;background:#17171a;border:1px solid var(--line);color:var(--muted);font-size:10.5px;font-weight:800;background-size:cover;background-position:center;position:relative}
   .pavatar.has{color:transparent}
+  .pavatar.editable{cursor:pointer}
+  .pavatar.editable:hover{box-shadow:0 0 0 2px var(--gold)}
+  .pavatar.editable::after{content:"📷";position:absolute;right:-5px;bottom:-5px;font-size:8px;line-height:1;background:var(--gold);color:#000;border-radius:50%;width:15px;height:15px;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 3px rgba(0,0,0,.55)}
   #board .pl{display:flex;align-items:center;gap:10px}
   #board .pl .plname{display:inline-flex;align-items:baseline;gap:6px;flex-wrap:wrap}
   .imgpick{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
@@ -272,15 +275,6 @@
         </form>
 
         <div class="adm-games" id="admGames"></div>
-        <div class="adm-players" id="admPlayers"></div>
-
-        <div class="callout">
-          <b>Atualização em tempo real:</b> tudo o que você salvar aqui vai pro ar <b>na hora, para todo mundo</b> que abrir a página — não precisa republicar nada.
-          <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-            <button class="btn sm" id="copyBtn">📋 Copiar dados (backup)</button>
-            <button class="btn ghost sm" id="resetBtn">↺ Restaurar os 4 jogos originais</button>
-          </div>
-        </div>
       </div>
     </div>
   </section>
@@ -378,8 +372,12 @@
   }
   function playerAvatar(n){
     var ph=(DATA.players||{})[n];
-    if(ph){ return '<span class="pavatar has" style="background-image:url('+ph+')" aria-hidden="true"></span>'; }
-    return '<span class="pavatar" aria-hidden="true">'+esc(initials(n))+'</span>';
+    if(ph){ return '<span class="pavatar has" data-player="'+esc(n)+'" style="background-image:url('+ph+')"></span>'; }
+    return '<span class="pavatar" data-player="'+esc(n)+'">'+esc(initials(n))+'</span>';
+  }
+  function isAdmin(){
+    if(typeof fbMode!=="undefined" && fbMode){ return !!(fbAuth && fbAuth.currentUser && fbAuth.currentUser.email===ADMIN_EMAIL); }
+    var p=document.getElementById("panel"); return !!(p && !p.classList.contains("hidden"));
   }
   function fileToDataURL(file, max, type, q){
     return new Promise(function(resolve,reject){
@@ -501,11 +499,23 @@
         '</div>';
       }).join("");
     }
+    wireBoardPhotos(board);
     var pend=totalGoals-mapped;
     document.getElementById("scorerNote").innerHTML=
       'Temos <b>'+totalGoals+' gols</b> marcados na temporada. '+
       (pend>0?'Ainda faltam distribuir <b>'+pend+' gols</b> de jogos sem artilheiro registrado nas publicações — dá pra completar no <b>painel do admin</b>. ':'')+
       'As <b>assistências são estimadas</b> (mais pra quem fez mais gol) até terem o número real.';
+  }
+  function wireBoardPhotos(board){
+    if(!isAdmin())return;
+    Array.prototype.forEach.call(board.querySelectorAll(".pavatar[data-player]"),function(av){
+      av.classList.add("editable");
+      av.title = av.classList.contains("has") ? "Trocar foto" : "Adicionar foto";
+      av.addEventListener("click",function(){
+        var n=av.getAttribute("data-player");
+        pickImage(function(f){ fileToDataURL(f,200,"image/jpeg",0.78).then(function(d){ DATA.players=DATA.players||{}; DATA.players[n]=d; save(DATA); renderAll(); toast("Foto salva ✓"); }).catch(function(){toast("Não consegui ler a imagem");}); });
+      });
+    });
   }
 
   // ---------- render: venues ----------
@@ -538,8 +548,8 @@
     if(src){ el.style.backgroundImage="url("+src+")"; el.textContent=""; }
     else { el.style.backgroundImage=""; el.textContent="sem"; }
   }
-  function showPanel(){ $("lockView").classList.add("hidden"); $("panel").classList.remove("hidden"); renderAdmGames(); renderAdmPlayers(); }
-  function hidePanel(){ $("panel").classList.add("hidden"); $("lockView").classList.remove("hidden"); }
+  function showPanel(){ $("lockView").classList.add("hidden"); $("panel").classList.remove("hidden"); renderAdmGames(); renderBoard(); }
+  function hidePanel(){ $("panel").classList.add("hidden"); $("lockView").classList.remove("hidden"); renderBoard(); }
 
   $("unlockBtn").addEventListener("click",function(){
     if(fbMode){
@@ -621,7 +631,7 @@
     if(logoState){ if(logoState.data){ game.logoData=logoState.data; } else if(logoState.baked){ game.logo=logoState.baked; } }
     if(editingId){ DATA.games=DATA.games.map(function(g){return g.id===editingId?game:g;}); }
     else{ DATA.games.push(game); }
-    save(DATA); renderAll(); renderAdmGames(); renderAdmPlayers();
+    save(DATA); renderAll(); renderAdmGames();
     $("gameForm").classList.add("hidden"); editingId=null; logoState=null;
     toast("Jogo salvo ✓");
   });
@@ -640,55 +650,10 @@
     });
     Array.prototype.forEach.call($("admGames").querySelectorAll("[data-del]"),function(b){
       b.addEventListener("click",function(){var id=b.getAttribute("data-del");
-        DATA.games=DATA.games.filter(function(g){return g.id!==id;}); save(DATA); renderAll(); renderAdmGames(); renderAdmPlayers(); toast("Jogo excluído");
+        DATA.games=DATA.games.filter(function(g){return g.id!==id;}); save(DATA); renderAll(); renderAdmGames(); toast("Jogo excluído");
       });
     });
   }
-
-  function renderAdmPlayers(){
-    var el=$("admPlayers"); if(!el)return;
-    DATA.players=DATA.players||{};
-    var names=aggScorers().map(function(p){return p.n;});
-    Object.keys(DATA.players).forEach(function(n){ if(names.indexOf(n)<0) names.push(n); });
-    if(!names.length){ el.innerHTML=""; return; }
-    el.innerHTML='<div style="font-size:11px;letter-spacing:.8px;text-transform:uppercase;color:var(--muted);font-weight:700;margin:14px 0 2px">Fotos dos jogadores</div>'+
-      names.map(function(n){
-        var ph=DATA.players[n];
-        return '<div class="ag">'+
-          '<span class="pavatar'+(ph?' has':'')+'"'+(ph?' style="background-image:url('+ph+')"':'')+'>'+(ph?'':esc(initials(n)))+'</span> '+
-          '<span style="font-weight:600">'+esc(n)+'</span>'+
-          '<span class="agr"><button class="btn ghost sm" data-photo="'+esc(n)+'">'+(ph?'Trocar':'Adicionar')+' foto</button>'+
-          (ph?'<button class="btn danger sm" data-unphoto="'+esc(n)+'">Remover</button>':'')+'</span></div>';
-      }).join("");
-    Array.prototype.forEach.call(el.querySelectorAll("[data-photo]"),function(b){
-      b.addEventListener("click",function(){
-        var n=b.getAttribute("data-photo");
-        pickImage(function(f){ fileToDataURL(f,200,"image/jpeg",0.78).then(function(d){ DATA.players[n]=d; save(DATA); renderAll(); renderAdmPlayers(); toast("Foto salva ✓"); }).catch(function(){toast("Não consegui ler a imagem");}); });
-      });
-    });
-    Array.prototype.forEach.call(el.querySelectorAll("[data-unphoto]"),function(b){
-      b.addEventListener("click",function(){
-        var n=b.getAttribute("data-unphoto"); delete DATA.players[n]; save(DATA); renderAll(); renderAdmPlayers(); toast("Foto removida");
-      });
-    });
-  }
-
-  $("copyBtn").addEventListener("click",function(){
-    var txt=JSON.stringify(DATA,null,2);
-    if(navigator.clipboard&&navigator.clipboard.writeText){
-      navigator.clipboard.writeText(txt).then(function(){toast("Dados copiados ✓ mande pro Bruno/Claude");},function(){fallbackCopy(txt);});
-    }else{fallbackCopy(txt);}
-  });
-  function fallbackCopy(txt){
-    var ta=document.createElement("textarea"); ta.value=txt; ta.style.position="fixed"; ta.style.opacity="0";
-    document.body.appendChild(ta); ta.select();
-    try{document.execCommand("copy");toast("Dados copiados ✓");}catch(e){toast("Copie manualmente o texto do console");console.log(txt);}
-    document.body.removeChild(ta);
-  }
-  $("resetBtn").addEventListener("click",function(){
-    if(!confirm("Restaurar os 4 jogos originais? Isso substitui os dados atuais para todo mundo."))return;
-    DATA=clone(SEED); save(DATA); renderAll(); renderAdmGames(); toast("Restaurado");
-  });
 
   // ================= TEMPO REAL (Firebase) =================
   function panelOpen(){ return !$("panel").classList.contains("hidden"); }
@@ -704,7 +669,7 @@
       if(snap.exists){ fbDocExists=true; DATA=snap.data(); }
       else { fbDocExists=false; DATA=clone(SEED); }
       renderAll();
-      if(panelOpen()){ renderAdmGames(); renderAdmPlayers(); }
+      if(panelOpen()){ renderAdmGames(); }
       maybeSeed();
     }, function(err){ console.warn("firestore", err); });
 
