@@ -152,7 +152,8 @@
   .grid3{display:grid;grid-template-columns:2fr 1fr 1fr;gap:8px;align-items:center}
   .hidden{display:none!important}
   .scorer-row{display:grid;grid-template-columns:1fr 64px 64px 36px;gap:8px;align-items:center;margin-top:8px}
-  .scorer-row input{padding:8px 10px}
+  .scorer-row input,.scorer-row select{padding:8px 10px}
+  .s_nwrap{display:flex;flex-direction:column;gap:6px;min-width:0}
   .mini{width:36px;height:36px;display:grid;place-items:center;border-radius:8px;border:1px solid var(--line);background:transparent;color:var(--loss);cursor:pointer;font-size:16px}
   .adm-games{margin-top:14px;display:flex;flex-direction:column;gap:8px}
   .ag{display:flex;align-items:center;gap:10px;background:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13px}
@@ -570,14 +571,32 @@
     hidePanel(); $("pin").value="";
   });
 
+  function roster(){
+    var set={};
+    aggScorers().forEach(function(p){ set[p.n]=1; });
+    Object.keys(DATA.players||{}).forEach(function(n){ set[n]=1; });
+    return Object.keys(set).sort(function(a,b){return a.localeCompare(b);});
+  }
   function scorerRow(s){
     s=s||{n:"",g:1,a:""};
     var div=document.createElement("div");
     div.className="scorer-row";
-    div.innerHTML='<input class="s_n" placeholder="Nome" value="'+esc(s.n)+'">'+
+    var names=roster();
+    var known = s.n && names.indexOf(s.n)>=0;
+    var isCustom = s.n && !known;
+    var opts='<option value="">— escolher jogador —</option>';
+    names.forEach(function(n){ opts+='<option value="'+esc(n)+'"'+(s.n===n?' selected':'')+'>'+esc(n)+'</option>'; });
+    if(isCustom){ opts+='<option value="'+esc(s.n)+'" selected>'+esc(s.n)+'</option>'; }
+    opts+='<option value="__new__">+ Novo jogador</option>';
+    div.innerHTML='<div class="s_nwrap"><select class="s_n">'+opts+'</select>'+
+        '<input class="s_new" placeholder="Nome do novo jogador" hidden value=""></div>'+
       '<input class="s_g" type="number" min="0" placeholder="gols" value="'+esc(s.g)+'">'+
       '<input class="s_a" type="number" min="0" placeholder="assist" value="'+(s.a==null?"":esc(s.a))+'">'+
       '<button type="button" class="mini">✕</button>';
+    var sel=div.querySelector(".s_n"), nw=div.querySelector(".s_new");
+    sel.addEventListener("change",function(){
+      if(sel.value==="__new__"){ nw.hidden=false; nw.focus(); } else { nw.hidden=true; nw.value=""; }
+    });
     div.querySelector(".mini").addEventListener("click",function(){div.remove();});
     return div;
   }
@@ -611,7 +630,8 @@
     e.preventDefault();
     var scorers=[];
     Array.prototype.forEach.call($("scorerList").querySelectorAll(".scorer-row"),function(r){
-      var n=r.querySelector(".s_n").value.trim();
+      var sel=r.querySelector(".s_n");
+      var n = sel.value==="__new__" ? r.querySelector(".s_new").value.trim() : sel.value.trim();
       var g=parseInt(r.querySelector(".s_g").value,10)||0;
       var aRaw=r.querySelector(".s_a").value.trim();
       if(n){var o={n:n,g:g}; if(aRaw!=="")o.a=parseInt(aRaw,10)||0; scorers.push(o);}
